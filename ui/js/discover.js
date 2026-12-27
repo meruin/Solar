@@ -1,0 +1,38 @@
+import { h, icon, count } from './util.js'
+import { pageIn, glide, spot } from './motion.js'
+import { call, modal, toast, attempt } from './ui.js'
+import { search, project, projectVersions, add, addPack, versions, LOADERS, KINDS, FOLDER } from './api.js'
+import { state, app, game, refresh, field, select, pic, blank } from './state.js'
+import { markdown } from './markdown.js'
+import { arrange, contents } from './compact.js'
+const q = { kind: 'modpack', text: '', mc: '', loader: '', sort: 'relevance' }; let target = '', have = new Set()
+const usable = kind => state.games.filter(g => kind !== 'mod' || g.loader)
+export function discover(arg) {
+  if (arg?.kind) q.kind = arg.kind; if (arg?.game) target = arg.game; if (q.kind !== 'modpack' && !usable(q.kind).some(g => g.id === target)) target = usable(q.kind)[0]?.id ?? ''
+  const tabs = h('div', { class: 'tabs', role: 'tablist' }), tools = h('div', { class: 'tools' }), hits = h('div', { class: 'hits' }), more = h('div', { class: 'more' }), body = h('div', { class: 'scroll' }, tools, hits, more), page = h('div', { class: 'page' }, h('div', { class: 'bar' }, h('h1', {}, 'Discover'), field('Search Modrinth', q.text, v => { q.text = v; start() })), tabs, body); let turn = 0, offset = 0, total = 1, loading = false
+  function head() {
+    tabs.replaceChildren(...Object.entries(KINDS).map(([k, n]) => h('button', { role: 'tab', 'aria-selected': String(k === q.kind), onclick: () => { if (k === q.kind) return; const from = spot(tabs.querySelector('[aria-selected=true]')); q.kind = k; if (k !== 'modpack' && !usable(k).some(g => g.id === target)) target = usable(k)[0]?.id ?? ''; head(); glide(tabs, from, tabs.querySelector('[aria-selected=true]')); start(); pageIn(body) } }, n)))
+    const sort = select('Order', q.sort, [['relevance', 'Best match'], ['downloads', 'Most downloads'], ['newest', 'New'], ['updated', 'Recently updated']], v => { q.sort = v; start() })
+    if (q.kind === 'modpack') { const mc = select('Minecraft version', q.mc, [['', 'All versions']], v => { q.mc = v; start() }); versions().then(l => mc.replaceChildren(h('option', { value: '' }, 'All versions'), ...l.filter(v => v.type === 'release').map(v => h('option', { value: v.version, selected: v.version === q.mc }, v.version)))).catch(() => {}); tools.replaceChildren(mc, select('Mod loader', q.loader, [['', 'All loaders'], ...Object.entries(LOADERS)], v => { q.loader = v; start() }), sort) }
+    else tools.replaceChildren(...[usable(q.kind).length ? h('label', { class: 'tools', style: { margin: 0 } }, h('span', { class: 'note' }, 'Add to'), select('Game', target, usable(q.kind).map(g => [g.id, g.name]), v => { target = v; start() })) : h('span', { class: 'note' }, q.kind === 'mod' ? 'Create a game with a mod loader first to add mods.' : 'Create a game first to add this.'), sort])
+  }
+  async function start() { offset = 0; total = 1; turn++; loading = false; hits.replaceChildren(); have = new Set(); if (q.kind !== 'modpack' && target) { const my = turn, l = await call('content', { id: target, kind: FOLDER[q.kind] }).catch(() => []); if (my !== turn) return; have = new Set(l.map(c => c.project).filter(Boolean)) } next() }
+  async function next() {
+    if (loading || offset >= total) return; loading = true; const my = turn, g = q.kind !== 'modpack' && game(target); more.replaceChildren(h('span', { class: 'spin', style: { display: 'grid' } }, icon('refresh')))
+    let r; try { r = await search({ ...q, mc: g ? g.mc : q.kind === 'modpack' ? q.mc : '', loader: g ? g.loader : q.kind === 'modpack' ? q.loader : '', offset }) } catch (e) { if (my === turn) { more.replaceChildren(h('button', { class: 'btn', onclick: () => { loading = false; next() } }, e.message + ' Try again')) } return }
+    if (my !== turn) return; total = r.total_hits; offset += r.hits.length; if (!r.hits.length) total = offset; hits.append(...r.hits.map(p => h('button', { class: 'hit', 'data-p': p.project_id, onclick: () => show(p.project_id, q.kind, target) }, pic(p.icon_url), h('b', {}, p.title), h('small', {}, `${count(p.downloads)} downloads`, have.has(p.project_id) && h('span', { class: 'have' }, '  ·  Added')), h('p', {}, p.description)))); more.replaceChildren(offset ? '' : 'Nothing found. Try other words.'); loading = false; if (offset < total && body.scrollHeight < body.clientHeight + 300) next()
+  }
+  body.addEventListener('scroll', () => { if (body.scrollTop + body.clientHeight > body.scrollHeight - 700) next() }, { passive: true }); head(); start()
+  return { el: page, draw() { const s = tools.querySelector('select'); if (q.kind !== 'modpack' && !s && usable(q.kind).length) head() }, mark(id) { have.add(id); const s = hits.querySelector(`[data-p="${CSS.escape(id)}"] small`); if (s && !s.querySelector('.have')) s.append(h('span', { class: 'have' }, '  ·  Added')) } }
+}
+let view; export const setView = v => { view = v }
+export async function show(id, kind, targetId) {
+  let p; try { p = await project(id) } catch (e) { toast(e.message, true); return } const g = kind === 'modpack' ? null : game(targetId), pickV = h('select', { 'aria-label': 'Version', hidden: true }), name = h('input', { class: 'in', value: p.title, maxlength: '60', 'aria-label': 'Name', spellcheck: 'false' })
+  let list = []; const go = h('button', { class: 'btn main', disabled: kind !== 'modpack' && !g, onclick: async () => {
+    if (kind === 'modpack') { const v = list.find(x => x.id === pickV.value) ?? list[0]; if (!v) return; const title = name.value.trim() || p.title; d.close(); const r = await attempt(addPack(p, title, v)); if (r) { await refresh(); toast(`${title} is ready to play`) } return }
+    go.disabled = true; go.textContent = 'Adding…'; const r = await attempt(add(g, kind, p.id)); go.disabled = false; go.textContent = 'Add to ' + g.name; if (r) { toast(r.length > 1 ? `Added ${r[0]} and ${r.length - 1} more it needs` : `Added ${r[0]}`); view?.mark?.(p.id); app.added?.(); d.close() } } }, kind === 'modpack' ? 'Get this modpack' : g ? 'Add to ' + g.name : 'No game to add it to')
+  const gal = (p.gallery ?? []).filter(x => x.url.startsWith('https://cdn.modrinth.com/')).sort((a, b) => b.featured - a.featured || a.ordering - b.ordering).map(x => ({ url: x.url, full: x.raw_url, title: x.title, text: x.description }))
+  const a = arrange(markdown(p.body ?? ''), p, gal), jump = a.text && contents(a.text, () => a.text.closest('.mb')); a.text?.classList.add('md')
+  const d = modal(p.title, h('div', { class: 'mb' }, h('div', { class: 'pv' }, pic(p.icon_url), h('div', {}, h('p', { style: { color: 'var(--text)' } }, p.description), h('p', { class: 'note' }, `${count(p.downloads)} downloads  ·  ${count(p.followers)} followers`))), a.media, kind === 'modpack' && h('div', { class: 'two' }, h('label', { class: 'lab' }, 'Name', name), h('label', { class: 'lab' }, 'Version', pickV)), jump, a.text, a.buttons, a.banners), [h('button', { class: 'btn', style: { 'margin-right': 'auto' }, onclick: () => call('browse', { url: `https://modrinth.com/${kind}/${p.slug}` }) }, icon('ext', 18), 'Modrinth'), h('button', { class: 'btn', onclick: () => d.close() }, 'Close'), go], 'wide')
+  if (kind === 'modpack') { go.disabled = true; try { list = (await projectVersions(p.id, kind)).slice(0, 60) } catch (e) { toast(e.message, true); return } if (q.mc) list.sort((a, b) => b.game_versions.includes(q.mc) - a.game_versions.includes(q.mc)); const first = list.find(v => v.version_type === 'release' && (!q.mc || v.game_versions.includes(q.mc))) ?? list[0]; pickV.replaceChildren(...list.map(v => h('option', { value: v.id, selected: v === first }, `${v.version_number}  (${v.game_versions.at(-1)})`))); pickV.hidden = false; go.disabled = !list.length }
+}
