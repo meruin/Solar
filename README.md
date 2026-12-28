@@ -8,9 +8,9 @@
 
 Solar is a new home for Minecraft: Java Edition on Windows. Every game you make becomes its own little planet, modpacks are one click away, and there are no tables or toolbars. Signing in, Java and starting the game are done by the original, unchanged [Prism Launcher](https://prismlauncher.org) 12, which is built in. You don't need to install Prism.
 
-**[Download for Windows](https://github.com/meruin/Solar/releases/latest)** · [Watch the 70 second tour](docs/solar-tour.mp4)
+**[Download for Windows](https://github.com/meruin/Solar/releases/latest)**
 
-[![Tour video](docs/tour-poster.png)](docs/solar-tour.mp4)
+https://github.com/user-attachments/assets/fe67bd9b-7b23-4d61-9e14-8a7ba1ced49a
 
 ## 🪐 Every game is a planet
 
